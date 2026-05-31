@@ -1,0 +1,39 @@
+#version 450
+
+#include "shared_compute.glsl"
+
+layout(local_size_x = 64) in;
+
+// input
+
+layout(set = 0, binding = 0) uniform _BR_PUT_STRUCT_INTO_UNIFORM(Config) config;
+
+layout(set = 0, binding = 1) readonly buffer MeshDataBuffer {
+    MeshData meshes[];
+} meshDataBuffer;
+
+layout(set = 0, binding = 2) buffer SrcDrawCmdBuffer {
+    VkDrawIndexedIndirectCommand commands[];
+} srcDrawCmdBuffer;
+
+// output
+
+layout(set = 0, binding = 3) buffer DstDrawCmdBuffer {
+    VkDrawIndexedIndirectCommand commands[];
+} dstDrawCmdBuffer;
+
+//
+
+void main()
+{
+	uint drawCallIdx = gl_GlobalInvocationID.x;
+    if (drawCallIdx >= config.data.drawCalls) {
+        return;
+    }
+
+    VkDrawIndexedIndirectCommand cmd = srcDrawCmdBuffer.commands[drawCallIdx];
+    MeshData meshData = meshDataBuffer.meshes[config.data.replaceWithMeshIdx];
+    cmd.indexCount = meshData.indexes;
+    cmd.firstIndex = meshData.firstIndex;
+    dstDrawCmdBuffer.commands[drawCallIdx] = cmd;
+}

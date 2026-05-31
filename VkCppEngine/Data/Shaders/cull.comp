@@ -1,0 +1,74 @@
+#version 450
+
+#include "shared_compute.glsl"
+
+layout(local_size_x = 64) in;
+
+// input
+
+layout(set = 0, binding = 0) uniform _BR_PUT_STRUCT_INTO_UNIFORM(Config) config;
+
+layout(set = 0, binding = 1) readonly buffer MeshDataBuffer {
+    MeshData meshes[];
+} meshDataBuffer;
+
+layout(set = 0, binding = 2) readonly buffer DrawCallDataBuffer {
+    DrawCall drawCalls[];
+} drawCallDataBuffer;
+
+layout(set = 0, binding = 3) readonly buffer ObjectDataBuffer {
+    ObjectData objects[];
+} objectDataBuffer;
+
+// output
+
+layout(set = 0, binding = 4) buffer DrawCmdBuffer {
+    VkDrawIndexedIndirectCommand commands[];
+} drawCmdBuffer;
+
+layout(set = 0, binding = 5) buffer InstanceIndexBuffer {
+    uint indexes[];
+} instanceIndexBuffer;
+
+//
+
+bool isInsidePlane(vec4 plane, vec3 position, float maxRadius) {
+    return dot(plane.xyz, position.xyz + plane.xyz * maxRadius) + plane.w >= 0.0;
+}
+
+bool isVisible(vec3 position, float maxRadius) {
+    //return true;
+    for (uint i = 0u; i < 6u; i++) {
+        if (!isInsidePlane(config.data.cameraPlanes[i], position, maxRadius)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+//
+
+void main()
+{
+    uint objIdx = gl_GlobalInvocationID.x;
+    if (objIdx >= config.data.objects) {
+        return;
+    }
+
+    ObjectData obj = objectDataBuffer.objects[objIdx];
+    uint drawCallIdx = obj.drawCallIdx;
+    DrawCall drawCall = drawCallDataBuffer.drawCalls[drawCallIdx];
+    MeshData mesh = meshDataBuffer.meshes[drawCall.meshIdx];
+    float maxRadius = mesh.maxSizeLS * obj.positionAndMaxScale.w;
+
+    if (!isVisible(obj.positionAndMaxScale.xyz, maxRadius)) {
+        return;
+    }
+
+    uint instanceIdx = atomicAdd(drawCmdBuffer.commands[drawCallIdx].instanceCount, 1u);
+    if (instanceIdx >= drawCall.maxInstances) {
+        return;
+    }
+
+    instanceIndexBuffer.indexes[drawCall.firstInstance + instanceIdx] = objIdx;
+}
